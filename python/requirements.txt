@@ -1,0 +1,14 @@
+# torch and gdal are installed by the Dockerfile.
+
+asf_search==10.1.0
+requests
+urllib3
+numpy
+shapely
+rasterio
+python-dotenv
+tqdm
+fastapi
+uvicorn
+pydantic
+

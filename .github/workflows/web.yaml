@@ -1,0 +1,50 @@
+# builds the web GUI on every push to main and publishes it to the web-deployment branch (docs/),
+# which GitHub Pages already serves as https://ua-asf.github.io/EmberCastAI/.
+# the page calls the API at http://127.0.0.1:8000, i.e. the Docker backend on the visitor's computer.
+name: Web GUI
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["EmberCastAIGUI/**", ".github/workflows/web.yaml"]
+
+permissions:
+  contents: write  # pushes the built site to the web-deployment branch
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: EmberCastAIGUI
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/dx
+            ~/.cargo/registry
+            EmberCastAIGUI/target
+          key: gui-${{ hashFiles('EmberCastAIGUI/Cargo.lock', 'EmberCastAIGUI/rust-toolchain.toml') }}
+      - name: Toolchain and Dioxus CLI (same versions as the GUI Dockerfile)
+        run: |
+          rustup toolchain install nightly --component rust-src --target wasm32-unknown-unknown --profile minimal
+          command -v dx || cargo install dioxus-cli --version 0.7.1 --locked
+      - name: Build
+        run: |
+          # pages serves the site under /<repo>/.
+          sed -i 's|^#base_path = .*|base_path = "${{ github.event.repository.name }}"|' Dioxus.toml
+          dx bundle --release --platform web
+          cp docs/public/index.html docs/public/404.html
+      - name: Publish to the web-deployment branch
+        uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          branch: web-deployment
+          folder: EmberCastAIGUI/docs/public
+          target-folder: docs
+          commit-message: "chore(cd): deploy the web GUI"
+

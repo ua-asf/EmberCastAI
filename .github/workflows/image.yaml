@@ -1,0 +1,59 @@
+# builds the backend Docker image and publishes it to GitHub Packages:
+#   ghcr.io/<owner>/embercastai:latest  CPU, with the released model inside (what the README's
+#                                        `docker run` and the GitHub Pages GUI use)
+#   ghcr.io/<owner>/embercastai:gpu     CUDA, for training on GPU machines
+# the model is the best_model_24h.pth asset of the newest GitHub release; with no release yet the
+# image is built without one. publish a release to rebuild with a new model.
+# after the first run: Packages > embercastai > Package settings > Change visibility > Public.
+name: Docker image
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  push:
+    branches: [main]
+    paths: ["Dockerfile", "docker-entrypoint.sh", "python/**"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - tag: latest  # amd64 and Apple silicon
+            torch: https://download.pytorch.org/whl/cpu
+            platforms: linux/amd64,linux/arm64
+          - tag: gpu
+            torch: https://download.pytorch.org/whl/cu121
+            platforms: linux/amd64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Released model
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern best_model_24h.pth --dir checkpoints \
+            && echo "model included" || echo "no release with best_model_24h.pth yet; building without a model"
+      - name: Free disk space (CUDA image is large)
+        if: matrix.tag == 'gpu'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}:${{ matrix.tag }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platforms }}
+          build-args: TORCH_INDEX=${{ matrix.torch }}
+          push: true
+          tags: ${{ steps.name.outputs.image }}

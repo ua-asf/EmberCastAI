@@ -1,0 +1,85 @@
+# EmberCast services. one image; only torch index and runtime differ.
+
+x-common: &common
+  env_file: [.env]
+  volumes:
+    - ./checkpoints:/app/checkpoints
+    # SAR/DEM cache; avoids re downloading ~1 GB per request.
+    - ./tmp:/app/tmp
+    - ./finalized_dataset:/app/finalized_dataset
+    - ./organized_dataset:/app/organized_dataset
+
+services:
+  api:
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cpu
+    image: embercast:cpu
+    <<: *common
+    command: ["api"]
+    ports: ["8000:8000"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  api-gpu:
+    profiles: ["gpu"]
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu121
+    image: embercast:gpu
+    <<: *common
+    command: ["api"]
+    ports: ["8000:8000"]
+    restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+  # one shot jobs: use `run --rm`.
+  pipeline:
+    profiles: ["tools"]
+    image: embercast:cpu
+    <<: *common
+    entrypoint: ["entrypoint", "pipeline"]
+
+  pipeline-gpu:
+    profiles: ["gpu"]
+    image: embercast:gpu
+    <<: *common
+    entrypoint: ["entrypoint", "pipeline"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+
+  device:
+    profiles: ["tools"]
+    image: embercast:cpu
+    <<: *common
+    entrypoint: ["entrypoint", "device"]
+
+  # frontend: docker compose --profile gui up gui to http://localhost:8080
+  gui:
+    profiles: ["gui"]
+    build:
+      context: ./EmberCastAIGUI
+    image: embercast-gui:latest
+    ports: ["8080:8080"]
+    # browser on host reaches API at 127.0.0.1:8000; no container networking needed.
+    volumes:
+      # live edit src/; named volume keeps target/ off the slower bind mount.
+      - ./EmberCastAIGUI/src:/app/src
+      - ./EmberCastAIGUI/assets:/app/assets
+      - gui_target:/app/target
+
+volumes:
+  gui_target:

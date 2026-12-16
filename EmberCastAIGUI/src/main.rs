@@ -14,7 +14,6 @@ fn main() {
 static USERNAME: GlobalSignal<Option<String>> = GlobalSignal::new(|| None);
 static PASSWORD: GlobalSignal<Option<String>> = GlobalSignal::new(|| None);
 static WKT_STRING: GlobalSignal<Option<String>> = GlobalSignal::new(|| None);
-static OPENTOPO_KEY: GlobalSignal<Option<String>> = GlobalSignal::new(|| None);
 static OUTPUT_DATA: GlobalSignal<ProcessingState> = GlobalSignal::new(|| ProcessingState::Empty);
 static STATUS_MESSAGE: GlobalSignal<Option<String>> = GlobalSignal::new(|| None);
 
@@ -25,7 +24,7 @@ static API_ENDPOINT: &str = "http://127.0.0.1:8000";
 
 enum ProcessingState {
     Empty,
-    Processing(String), // Throbber or placeholder image location
+    Processing(String), // throbber or placeholder image location
     Error,
     Processed { before: RgbImage, after: RgbImage },
 }
@@ -34,8 +33,8 @@ enum ProcessingState {
 pub fn App() -> Element {
     rsx! {
         Title { "EmberCast AI" }
-        // Stylesheet
-        // Black background with white text
+        // stylesheet
+        // black background with white text
         Style {
             r#"@font-face {{
                 font-family: 'Pixel';
@@ -82,20 +81,12 @@ pub fn App() -> Element {
     }
 }
 
-#[derive(PartialEq)]
-enum OpenTopoKeyState {
-    None,
-    UserProvided,
-}
-
 #[component]
 fn UIinputs() -> Element {
     let mut username_error = use_signal(|| false);
     let mut password_error = use_signal(|| false);
     let mut wkt_string_error = use_signal(|| false);
     let mut button_clickable = use_signal(|| true);
-    let mut topo_key_state = use_signal(|| OpenTopoKeyState::None);
-    let mut topo_key_error = use_signal(|| false);
 
     let box_style = "border: 2px solid #FFF; padding: 10px; display: flex; flex-direction: column; justify-content: center; align-items: center;";
 
@@ -142,43 +133,6 @@ fn UIinputs() -> Element {
             }
 
             div { style: box_style,
-                p { "OpenTopograph API Key" }
-                div { style: "display: flex; flex-direction: row; gap: 10px; justify-content: center",
-                    select {
-                        onchange: move |evt| {
-                            let v = evt.value().clone();
-                            match &*v {
-                                "0" => topo_key_state.set(OpenTopoKeyState::None),
-                                "1" => topo_key_state.set(OpenTopoKeyState::UserProvided),
-                                _ => {}
-                            };
-                            topo_key_error.set(false);
-                        },
-                        option { value: 0, "Use Server Key" }
-                        option { value: 1, "Use Personal Key" }
-                    }
-                    match &*topo_key_state.read() {
-                        OpenTopoKeyState::None => {
-                            rsx! {}
-                        }
-                        OpenTopoKeyState::UserProvided => {
-                            rsx! {
-                                input {
-                                    style: format!("border-color: {}", if topo_key_error() { "red" } else { "white" }),
-                                    r#type: "password",
-                                    oninput: move |e| {
-                                        *OPENTOPO_KEY.write() = Some(e.value().clone());
-                                        topo_key_error.set(false);
-                                    },
-                                    value: OPENTOPO_KEY(),
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            div { style: box_style,
                 button {
                     style: "width: 100%; height: 100%; padding: 10px;",
                     onclick: move |_| {
@@ -195,21 +149,9 @@ fn UIinputs() -> Element {
                             wkt_string_error.set(true);
                             errors = true;
                         }
-                        if *topo_key_state.read() == OpenTopoKeyState::UserProvided
-                            && OPENTOPO_KEY.read().clone().is_none_or(|v| v.is_empty())
-                        {
-                            topo_key_error.set(true);
-                            errors = true;
-                        }
-
                         if errors {
                             return;
                         }
-
-                        let open_topo_key = match &*topo_key_state.read() {
-                            OpenTopoKeyState::None => None,
-                            OpenTopoKeyState::UserProvided => OPENTOPO_KEY.read().clone(),
-                        };
 
                         button_clickable.set(false);
                         *STATUS_MESSAGE.write() = None;
@@ -225,7 +167,6 @@ fn UIinputs() -> Element {
                                     &PASSWORD().unwrap_or_default(),
                                     &WKT_STRING().unwrap_or_default(),
                                     &formatted_date,
-                                    open_topo_key,
                                 )
                                 .await;
                             button_clickable.set(true);
@@ -256,7 +197,7 @@ fn Separator() -> Element {
 fn RenderImage() -> Element {
     rsx! {
         div { style: "display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; width: 100vw; overflow: hidden",
-            // Render the selected image if any are available
+            // render the selected image if any are available
             match *OUTPUT_DATA.read() {
                 ProcessingState::Empty => {
                     rsx! {
@@ -333,11 +274,11 @@ fn RgbImageToBase64(img: RgbImage, border_color: &'static str) -> Element {
     }
 }
 
-/// Handles a streamed response from the server.
-/// This function reads the streamed response and processes it chunk by chunk.
-/// If a returned message starts with `text:` it writes the text to the status message.
-/// If a returned message starts with `image:` it returns that data as a `Some(String)`.
-/// If a returned message starts with `error:` it sets the status message to the error and returns
+/// handles a streamed response from the server.
+/// this function reads the streamed response and processes it chunk by chunk.
+/// if a returned message starts with `text:` it writes the text to the status message.
+/// if a returned message starts with `image:` it returns that data as a `Some(String)`.
+/// if a returned message starts with `error:` it sets the status message to the error and returns
 /// `None`.
 async fn handle_streamed_response(resp: reqwest::Response) -> Option<String> {
     if resp.status() != 200 {
@@ -351,18 +292,20 @@ async fn handle_streamed_response(resp: reqwest::Response) -> Option<String> {
     }
 
     let mut stream = resp.bytes_stream();
+    // the result is several MB and arrives split across many chunks, so only act on whole lines.
+    let mut buf: Vec<u8> = Vec::new();
 
     while let Some(chunk) = stream.next().await {
         match chunk {
             Ok(data) => {
-                let data = String::from_utf8_lossy(&data).to_string();
+                buf.extend_from_slice(&data);
 
-                let lines = data.split('\n');
-
-                for line in lines {
+                while let Some(pos) = buf.iter().position(|b| *b == b'\n') {
+                    let line_bytes: Vec<u8> = buf.drain(..=pos).collect();
+                    let line = String::from_utf8_lossy(&line_bytes[..pos]).to_string();
                     let text = line.strip_prefix("data: ").unwrap_or(&line).to_string();
 
-                    // Check the prefix of the text
+                    // check the prefix of the text
                     if text.strip_prefix("text:").is_some() {
                         *STATUS_MESSAGE.write() = Some(text["text:".len()..].to_string());
                     } else if text.strip_prefix("image:").is_some() {
@@ -393,8 +336,8 @@ async fn handle_streamed_response(resp: reqwest::Response) -> Option<String> {
     None
 }
 
-/// Runs the model using the provided parameters.
-/// This function spawns a new process using the `nix run` command.
+/// runs the model using the provided parameters.
+/// this function spawns a new process using the `nix run` command.
 ///
 /// # Arguments
 /// * `username` - The Earthdata username.
@@ -403,27 +346,26 @@ async fn handle_streamed_response(resp: reqwest::Response) -> Option<String> {
 /// * `date` - The date string in the format "YYYY-MM-DDTHH:MM:SS.mmm".
 ///
 /// # Returns
-/// This function does not return a value. It spawns a process and waits for it to finish.
+/// this function does not return a value. it spawns a process and waits for it to finish.
 async fn run_model(
     username: &str,
     password: &str,
     wkt_string: &str,
     date: &str,
-    open_topo_key: Option<String>,
 ) {
-    // Strip all of the possible prefix combinations from the WKT string
+    // strip all of the possible prefix combinations from the WKT string
     let wkt_prefix_stripped = strip_prefixes(wkt_string, &["POLYGON", " ", "((", " "]);
 
     let wkt_stripped = strip_suffixes(wkt_prefix_stripped, &[" ", "))"]);
 
     println!("Stripped WKT: {}", wkt_stripped);
 
-    // Parse coordinates into actual numbers, not strings
+    // parse coordinates into actual numbers, not strings
     let wkt_points: Vec<Vec<[f64; 2]>> = vec![{
         let result: Result<Vec<[f64; 2]>, String> = wkt_stripped
             .split(", ")
             .map(|v| {
-                // Split into x and y components
+                // split into x and y components
                 let (x_str, y_str) = v.split_once(" ").ok_or_else(|| {
                     format!(
                         "Invalid coordinate format: '{}'. Use 'POLYGON((LAT LONG, .. ))'",
@@ -431,12 +373,12 @@ async fn run_model(
                     )
                 })?;
 
-                // Parse x coordinate
+                // parse x coordinate
                 let x = x_str
                     .parse::<f64>()
                     .map_err(|e| format!("Invalid x coordinate '{}': {}", x_str, e))?;
 
-                // Parse y coordinate
+                // parse y coordinate
                 let y = y_str
                     .parse::<f64>()
                     .map_err(|e| format!("Invalid y coordinate '{}': {}", y_str, e))?;
@@ -455,17 +397,13 @@ async fn run_model(
         }
     }];
 
-    // Use serde_json for proper structure
-    let mut data = json!({
+    // use serde_json for proper structure
+    let data = json!({
         "username": username,
         "password": password,
         "wkt_points": wkt_points,
         "date_str": date,
     });
-
-    if let Some(key) = open_topo_key {
-        data["opentopo_key"] = json!(key);
-    }
 
     let client = reqwest::Client::new();
 
@@ -496,13 +434,13 @@ async fn run_model(
     let result = match handle_streamed_response(response).await {
         Some(data) => data,
         None => {
-            // Error message already set in handle_streamed_response
+            // error message already set in handle_streamed_response
             return;
         }
     };
     
-    // Process result into two IntImage structs
-    // Turn response into json
+    // process result into two IntImage structs
+    // turn response into json
 
     let json = serde_json::from_str::<serde_json::Value>(&result).unwrap_or_default();
 
@@ -524,7 +462,7 @@ async fn run_model(
         .as_array()
         .unwrap_or(&vec![])
         .iter()
-        // Darken the DEM a bit for better visibility
+        // darken the DEM a bit for better visibility
         .map(|v| v.as_u64().unwrap_or(0) as u8 / 2)
         .collect::<Vec<u8>>();
 
@@ -534,6 +472,16 @@ async fn run_model(
         .iter()
         .map(|v| v.as_u64().unwrap_or(0) as usize)
         .collect::<Vec<usize>>();
+
+    let n = dimensions.iter().product::<usize>();
+    if dimensions.len() != 2 || n == 0 || original.len() != n || results.len() != n || dem.len() != n {
+        *STATUS_MESSAGE.write() = Some(format!(
+            "Error: the backend's result was incomplete (dims {:?}, {} / {} / {} values)",
+            dimensions, original.len(), results.len(), dem.len()
+        ));
+        *OUTPUT_DATA.write() = ProcessingState::Error;
+        return;
+    }
 
     println!("Dimensions: {:?}", dimensions);
     println!("Original length: {}", original.len());
@@ -545,7 +493,7 @@ async fn run_model(
     let dem_image =
         RgbImage::from_vec(dimensions[0] as u32, dimensions[1] as u32, dem_pixels).unwrap();
 
-    // The before image will be the dem with the original image overlaid on top
+    // the before image will be the dem with the original image overlaid on top
     let mut before_final = dem_image.clone();
 
     let mut before_rgb = original
@@ -578,18 +526,18 @@ async fn run_model(
         })
         .collect::<Vec<u8>>();
 
-    // Add the model's predictions in red
+    // add the model's predictions in red
     overlay_non_black(
         &mut after_final,
         &RgbImage::from_vec(dimensions[0] as u32, dimensions[1] as u32, after_rgb).unwrap(),
     );
 
-    // Make the original data yellow to distinguish it from the model's predictions
+    // make the original data yellow to distinguish it from the model's predictions
     before_rgb.chunks_exact_mut(3).for_each(|v| {
         v[1] = v[0]; // G
     });
 
-    // Add the original data in yellow
+    // add the original data in yellow
     overlay_non_black(
         &mut after_final,
         &RgbImage::from_vec(dimensions[0] as u32, dimensions[1] as u32, before_rgb).unwrap(),
@@ -601,8 +549,8 @@ async fn run_model(
     };
 }
 
-/// Overlays non-black pixels from `src` onto `dst`.
-/// Both images must have the same dimensions.
+/// overlays non black pixels from `src` onto `dst`.
+/// both images must have the same dimensions.
 fn overlay_non_black(dst: &mut RgbImage, src: &RgbImage) {
     assert_eq!(
         dst.dimensions(),
@@ -612,7 +560,7 @@ fn overlay_non_black(dst: &mut RgbImage, src: &RgbImage) {
 
     for (x, y, &pixel) in src.enumerate_pixels() {
         if pixel != Rgb([0, 0, 0]) {
-            // Get source pixel data
+            // get source pixel data
             let mut new_pixel = pixel;
 
             let dst_pixel = dst.get_pixel(x, y);
