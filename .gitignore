@@ -1,14 +1,26 @@
 /dataset
 /tmp
 /finalized_dataset
+/organized_dataset
 /model/checkpoints
 env.sh
-*.txt
 .env
-/organized_dataset
 *.zip
 *target
 .venv
 __pycache__
-EmberCastAIGUI/assets/tmp
 result
+EmberCastAIGUI/assets/tmp
+
+# Model weights
+*.pth
+checkpoints/*
+!checkpoints/.gitkeep
+
+/dataset/**/*.txt
+
+
+# Mac and local run leftovers
+.DS_Store
+*.log
+checkpoints_backup/
